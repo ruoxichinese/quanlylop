@@ -4,15 +4,15 @@ import { sessionsBetween, pkgLeft, byId, daysUntil } from '../calc.js';
 
 export async function render(el) {
   const teacher = isTeacher();
-  const d = await loadAll(['classes', 'students', 'logs', ...(teacher ? ['payments'] : [])]);
+  const d = await loadAll(['classes', 'students', 'logs', 'overrides', ...(teacher ? ['payments'] : [])]);
   const classes = d.classes, cmap = byId(classes);
   const now = new Date(); const mk = monthKey(now);
   const monthStart = mk + '-01';
   const monthEnd = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-  const monthSessions = sessionsBetween(classes, monthStart, monthEnd);
+  const monthSessions = sessionsBetween(classes, monthStart, monthEnd, d.overrides);
   const totalHours = monthSessions.reduce((a, s) => a + s.hours, 0);
   const t = today(); const tm = new Date(); tm.setDate(tm.getDate() + 1); const tmr = ymd(tm);
-  const up = sessionsBetween(classes, t, tmr);
+  const up = sessionsBetween(classes, t, tmr, d.overrides);
 
   const pay = d.payments || [];
   const monthRev = pay.filter(p => p.date.startsWith(mk)).reduce((a, p) => a + p.amount, 0);
@@ -35,11 +35,11 @@ export async function render(el) {
   };
 
   // Cần chú ý
-  const low = d.students.filter(s => pkgLeft(s, d.logs) <= 4 || s.status === 'unpaid');
+  const low = d.students.filter(s => pkgLeft(s, d) <= 4 || s.status === 'unpaid');
   const exams = classes.filter(c => c.examDate && daysUntil(c.examDate) >= 0 && daysUntil(c.examDate) <= 60);
   const alerts = [
     ...exams.map(c => `<div class="hstack"><span class="pill warn">Thi</span> <b>${esc(c.name)}</b> thi ngày ${dm(c.examDate)} · còn ${daysUntil(c.examDate)} ngày</div>`),
-    ...(teacher ? low.map(s => `<div class="hstack"><span class="pill ${s.status === 'unpaid' ? 'bad' : 'warn'}">${s.status === 'unpaid' ? 'Chưa đóng' : 'Gói'}</span> <b>${esc(s.name)}</b> (${esc(cmap[s.classId]?.name || '')}) còn ${pkgLeft(s, d.logs)} buổi</div>`) : [])
+    ...(teacher ? low.map(s => `<div class="hstack"><span class="pill ${s.status === 'unpaid' ? 'bad' : 'warn'}">${s.status === 'unpaid' ? 'Chưa đóng' : 'Gói'}</span> <b>${esc(s.name)}</b> (${esc(cmap[s.classId]?.name || '')}) còn ${pkgLeft(s, d)} buổi</div>`) : [])
   ];
 
   let revenue = '';

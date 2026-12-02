@@ -4,7 +4,7 @@ import { uid } from './ui.js';
 
 const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
 // Các bộ dữ liệu được lọc theo lớp khi người dùng là trợ giảng
-const BY_CLASS = ['students', 'logs', 'tests', 'words', 'vocab'];
+const BY_CLASS = ['students', 'logs', 'tests', 'words', 'vocab', 'overrides'];
 
 export const session = { user: null }; // {email,name,photo,role,classIds}
 

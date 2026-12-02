@@ -2,6 +2,7 @@ import { loadAll, store } from '../store.js';
 import { esc, dm, dmy, today, formModal, toast, icon, hskLevel, hskScale, exportImage } from '../ui.js';
 import { byId, testTotal, testLabel, daysUntil } from '../calc.js';
 import { pickInitial, pickerHtml, bindPicker } from '../picker.js';
+import { fillPangda } from '../pangda-ui.js';
 
 const state = { selected: null, open: new Set(), q: '' };
 const KIND = { mock: 'Thi thử HSK', speaking: 'Đánh giá nói', quiz: 'Kiểm tra' };
@@ -68,6 +69,7 @@ export async function render(el, ctx) {
             ${weakest ? `<div style="padding:12px 14px;border-radius:14px;background:#FCEBCB;color:#5C3A00;font-size:14px;line-height:1.5"><b>Cần tập trung: ${weakest[0]}</b><br>Giao thêm bài luyện cho kỹ năng này trong các buổi tới.</div>` : ''}
           </div></div>` : `<div class="panel" style="padding:20px 22px"><h3 style="font-size:18px">Điểm đánh giá</h3><div class="muted" style="font-size:13px">${esc(c?.rubric || '')}</div>
             ${chart(quizzes.slice(-10).map(t => ({ date: t.date, v: t.kind === 'speaking' ? Number(t.speaking) || 0 : Math.round((Number(t.score) || 0) / (Number(t.max) || 10) * 100) })), 100, [])}</div>`}
+        <div data-pangda></div>
         <h3 style="font-size:22px;margin-top:4px">DANH SÁCH BÀI KIỂM TRA</h3>
         ${tests.length ? `<div class="tbl-wrap"><table class="tbl" style="min-width:860px"><thead><tr><th class="c">NGÀY</th><th>BÀI</th>${sc ? `${sc.parts.map(k => `<th class="c">${SK[k].toUpperCase()}</th>`).join('')}` : ''}<th class="c">KẾT QUẢ</th><th>NHẬN XÉT</th><th class="c">SỬA</th></tr></thead><tbody>
           ${tests.slice().reverse().map(t => `<tr><td class="c" style="white-space:nowrap"><b>${dmy(t.date)}</b></td>
@@ -88,6 +90,7 @@ export async function render(el, ctx) {
 
     bindPicker(el, state, draw);
     if (!s) return;
+    fillPangda(el, s, 'grades');
     const reload = async () => { d.tests = await store.list('tests'); draw(); };
     const form = t => {
       const kinds = sc ? ['mock', 'speaking', 'quiz'] : ['speaking', 'quiz'];

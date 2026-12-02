@@ -19,8 +19,7 @@ function logForm(log, student, cls, onDone) {
       { name: 'pron', label: 'Phát âm', value: log.pron ?? 'Tốt', placeholder: 'Tốt / Sửa thanh 3 / Sửa âm zh-ch' },
       { name: 'attitude', label: 'Ý thức', type: 'select', value: log.attitude || 'Tốt', options: ['Tốt', 'Khá', 'Trung bình', 'Cần cố gắng'] },
       { name: 'pronOk', label: 'Phát âm đạt yêu cầu', type: 'checkbox', value: log.pronOk ?? true },
-      { name: 'comment', label: 'Nhận xét', type: 'textarea', value: log.comment, full: true, placeholder: '+ …\n+ …' },
-      { name: 'counted', label: 'Trừ 1 buổi trong gói học', type: 'checkbox', value: log.counted ?? true, full: true }
+      { name: 'comment', label: 'Nhận xét', type: 'textarea', value: log.comment, full: true, placeholder: '+ …\n+ …' }
     ],
     danger: isNew ? null : { label: 'Xoá buổi', confirm: 'Xoá buổi học này khỏi nhật ký?', onClick: async () => { await store.remove('logs', log.id); toast('Đã xoá'); onDone(); } },
     onSubmit: async v => {
@@ -34,7 +33,7 @@ function logForm(log, student, cls, onDone) {
 }
 
 export async function render(el, ctx) {
-  const d = await loadAll(['classes', 'students', 'logs']);
+  const d = await loadAll(['classes', 'students', 'overrides', 'logs']);
   const cmap = byId(d.classes);
   const p = ctx.params;
   if (!state.month) state.month = monthKey(new Date());
@@ -48,7 +47,7 @@ export async function render(el, ctx) {
     const logs = s ? d.logs.filter(l => l.studentId === s.id && l.date.startsWith(state.month)).sort((a, b) => a.date.localeCompare(b.date)) : [];
     const allLogs = s ? d.logs.filter(l => l.studentId === s.id).sort((a, b) => a.date.localeCompare(b.date)) : [];
     const siblings = s ? d.students.filter(x => x.classId === s.classId).sort((a, b) => a.name.localeCompare(b.name, 'vi')) : [];
-    const used = s ? pkgUsed(s, d.logs) : 0;
+    const used = s ? pkgUsed(s, d) : 0;
 
     el.innerHTML = `
       <header class="card head between"><div><h1>NHẬT KÝ HỌC TẬP</h1><p>Bài học, từ vựng, phát âm và nhận xét qua từng buổi${s ? ' của ' + esc(s.name) : ''}.</p></div>
@@ -65,7 +64,7 @@ export async function render(el, ctx) {
             <div class="tbl-wrap" style="border-radius:0 0 20px 20px">
               ${logs.length ? `<table class="tbl" style="min-width:1000px"><thead><tr><th class="c">STT</th><th class="c">NGÀY</th><th>BÀI HỌC</th><th class="c">BTVN</th><th class="c">PHÁT ÂM</th><th class="c">Ý THỨC</th><th>NHẬN XÉT</th><th class="c">SỬA</th></tr></thead><tbody>
                 ${logs.map(l => { const idx = allLogs.indexOf(l) + 1; return `<tr>
-                  <td class="c" style="white-space:nowrap"><b>Buổi ${idx}</b><div class="muted" style="font-size:13px;margin-top:4px">${esc(l.start)} – ${esc(l.end)}</div>${l.counted ? '<div class="muted" style="font-size:12px;margin-top:4px">trừ gói</div>' : ''}</td>
+                  <td class="c" style="white-space:nowrap"><b>Buổi ${idx}</b><div class="muted" style="font-size:13px;margin-top:4px">${esc(l.start)} – ${esc(l.end)}</div></td>
                   <td class="c" style="white-space:nowrap"><b>${DOW_LONG[parseYmd(l.date).getDay()]}</b><div class="muted" style="font-size:13px;margin-top:4px">${dm(l.date)}</div></td>
                   <td class="pre zh" style="min-width:240px;font-family:'Quicksand','Noto Sans SC',sans-serif"><b>${esc(l.lesson)}</b>${l.content ? '\n' + esc(l.content) : ''}</td>
                   <td class="c"><span class="pill ${Number(l.hw) >= 100 ? 'ok' : 'soft'}" style="font-size:14px;padding:6px 12px">${l.hw ?? '–'}%</span></td>
@@ -75,7 +74,7 @@ export async function render(el, ctx) {
                   <td class="c"><button class="btn btn-ghost btn-icon" data-edit="${esc(l.id)}" aria-label="Sửa buổi ${dm(l.date)}">${icon('edit', 18)}</button></td></tr>`; }).join('')}
               </tbody></table>` : `<div class="empty" style="margin:16px;background:var(--glass2)">Chưa có buổi học nào trong ${monthLabel(state.month).toLowerCase()}.</div>`}
             </div></div>
-          ${isTeacher() ? `<p class="muted" style="margin:4px 6px">Gói hiện tại: đã học ${used}/${s.pkgTotal || 0} buổi.</p>` : ''}`
+          ${isTeacher() ? `<p class="muted" style="margin:4px 6px">Gói hiện tại: đã học ${used}/${s.pkgTotal || 0} buổi (tự tính theo lịch học của lớp từ ngày ${esc(s.pkgStart || '–')}).</p>` : ''}`
           : '<div class="card empty">Chọn một học viên ở cột bên trái.</div>'}
         </section></div>`;
 

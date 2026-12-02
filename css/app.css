@@ -118,6 +118,23 @@ textarea.field{padding:10px 14px;min-height:88px;line-height:1.55;resize:vertica
 .ev.dark{color:#fff}
 .ev{flex-wrap:wrap;row-gap:2px}
 .ev span{white-space:nowrap}
+.ev[draggable="true"]{cursor:grab}
+.ev.moved{outline:2px dashed rgba(0,0,0,.35);outline-offset:-2px}
+.ev.cancelled{opacity:.45;text-decoration:line-through;cursor:pointer}
+.ev.dragging{opacity:.35}
+.cal-d.drop-over{background:rgba(var(--rgb),.18);box-shadow:inset 0 0 0 2px var(--pri)}
+
+/* ===== Lịch tuần theo giờ ===== */
+.wk{min-width:900px}
+.wk-head{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));border-bottom:1px solid rgba(var(--rgb),.14)}
+.wk-head .wk-today b{background:var(--pri);color:#fff;border-radius:8px;padding:1px 7px}
+.wk-body{display:grid;grid-template-columns:56px repeat(7,minmax(0,1fr));position:relative;overflow:hidden}
+.wk-hours div{font-size:11px;color:var(--muted);text-align:right;padding-right:8px;transform:translateY(-7px)}
+.wk-col{position:relative;border-left:1px solid rgba(var(--rgb),.1);background:repeating-linear-gradient(180deg,rgba(var(--rgb),.1) 0 1px,transparent 1px 48px)}
+.wk-col.today{background-color:var(--glass2)}
+.wk-col.drop-over{background-color:rgba(var(--rgb),.08)}
+.wk-col .ev{font-size:12px;overflow:hidden}
+.wk-ghost{position:absolute;left:4px;right:4px;border:2px dashed var(--pri);border-radius:10px;background:rgba(var(--rgb),.12);font-size:12px;font-weight:700;padding:4px 8px;pointer-events:none;z-index:2}
 
 /* ===== Charts ===== */
 .bars{display:flex;gap:6px;align-items:flex-end;height:220px}

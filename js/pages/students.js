@@ -1,13 +1,16 @@
 import { loadAll, isTeacher, store } from '../store.js';
+import { pangda } from '../pangda.js';
 import { esc, initials, formModal, toast, dotColor, icon, csv, downloadText } from '../ui.js';
 import { byId, pkgLeft, pkgUsed, pkgStatus, lastTest, testLabel } from '../calc.js';
 
 const state = { q: '', classId: '', status: '' };
 
-export function studentForm(s, classes, priv, onDone) {
+export async function studentForm(s, classes, priv, onDone) {
   const isNew = !s;
-  s = s || { classId: classes[0]?.id, pkgTotal: classes[0]?.pkgSessions || 24, pkgUsed: 0, status: 'ok', since: new Date().toISOString().slice(0, 7) };
+  s = s || { classId: classes[0]?.id, pkgTotal: classes[0]?.pkgSessions || 8, pkgUsed: 0, pkgStart: new Date().toISOString().slice(0, 10), status: 'ok', since: new Date().toISOString().slice(0, 7) };
   priv = priv || {};
+  const pd = await pangda.load().catch(() => ({ ok: false }));
+  const pdOpts = pd.ok ? [['', '— Chưa liên kết —'], ...pd.students.map(p => [p.id, `${p.name}${p.email ? ' · ' + p.email : ''}${p.classNames.length ? ' (' + p.classNames.join(', ') + ')' : ''}`])] : null;
   formModal({
     title: isNew ? 'Thêm học viên' : 'Sửa học viên ' + s.name,
     fields: [
@@ -19,15 +22,17 @@ export function studentForm(s, classes, priv, onDone) {
       { name: 'contact', label: 'Liên hệ (phụ huynh / học viên)', value: priv.contact, placeholder: 'PH · Chị Hương' },
       { name: 'phone', label: 'Số điện thoại', type: 'tel', value: priv.phone },
       { name: 'pkgTotal', label: 'Số buổi trong gói', type: 'number', value: s.pkgTotal, min: 0 },
-      { name: 'pkgUsed', label: 'Đã học', type: 'number', value: s.pkgUsed, min: 0 },
-      { name: 'status', label: 'Tình trạng đóng phí', type: 'select', value: s.status, options: [['ok', 'Đã đóng'], ['unpaid', 'Chưa đóng gói mới']] }
+      { name: 'pkgStart', label: 'Ngày bắt đầu gói', type: 'date', value: s.pkgStart, required: true, hint: 'Từ ngày này, mỗi buổi lớp học (theo lịch, kể cả buổi dời) tự trừ 1 buổi' },
+      { name: 'pkgUsed', label: 'Đã học trước ngày đó', type: 'number', value: s.pkgUsed || 0, min: 0, hint: 'Số buổi của gói này đã học trước ngày bắt đầu tính' },
+      { name: 'status', label: 'Tình trạng đóng phí', type: 'select', value: s.status, options: [['ok', 'Đã đóng'], ['unpaid', 'Chưa đóng gói mới']] },
+      ...(pdOpts ? [{ name: 'pangdaId', label: 'Tài khoản Pàngdá HSK', type: 'select', value: s.pangdaId || '', options: pdOpts, full: true, hint: 'Để lấy điểm BTVN, đề thi thử và từ hay sai từ website Pàngdá' }] : [])
     ],
     submit: isNew ? 'Thêm' : 'Lưu',
     danger: isNew ? null : { label: 'Xoá học viên', confirm: `Xoá ${s.name}? Nhật ký, điểm và từ vựng của học viên vẫn được giữ.`, onClick: async () => { await store.remove('students', s.id); await store.remove('studentPrivate', s.id); toast('Đã xoá học viên'); onDone(); } },
     onSubmit: async v => {
       const { contact, phone, ...pub } = v;
       let id = s.id;
-      if (isNew) id = await store.add('students', { ...pub, pkgStart: new Date().toISOString().slice(0, 10) }); else await store.update('students', id, pub);
+      if (isNew) id = await store.add('students', pub); else await store.update('students', id, pub);
       await store.set('studentPrivate', id, { contact, phone, note: priv.note || '' });
       toast('Đã lưu học viên'); onDone();
     }
@@ -36,14 +41,14 @@ export function studentForm(s, classes, priv, onDone) {
 
 export async function render(el, ctx) {
   const teacher = isTeacher();
-  const d = await loadAll(['classes', 'students', 'tests', 'logs', ...(teacher ? ['studentPrivate'] : [])]);
+  const d = await loadAll(['classes', 'students', 'overrides', 'tests', 'logs', ...(teacher ? ['studentPrivate'] : [])]);
   const cmap = byId(d.classes); const pmap = byId(d.studentPrivate || []);
   const draw = () => {
     const rows = d.students.filter(s => (!state.classId || s.classId === state.classId)
       && (!state.q || (s.name + ' ' + (pmap[s.id]?.contact || '')).toLowerCase().includes(state.q.toLowerCase()))
-      && (!state.status || pkgStatus(s, d.logs)[1] === state.status))
+      && (!state.status || pkgStatus(s, d)[1] === state.status))
       .sort((a, b) => (cmap[a.classId]?.name || '').localeCompare(cmap[b.classId]?.name || '', 'vi') || a.name.localeCompare(b.name, 'vi'));
-    const low = d.students.filter(s => pkgStatus(s, d.logs)[1] === 'warn').length;
+    const low = d.students.filter(s => pkgStatus(s, d)[1] === 'warn').length;
     const unpaid = d.students.filter(s => s.status === 'unpaid').length;
     const thisMonth = new Date().toISOString().slice(0, 7);
     el.innerHTML = `
@@ -63,11 +68,11 @@ export async function render(el, ctx) {
         ${rows.length ? `<div class="tbl-wrap"><table class="tbl" style="min-width:${teacher ? 1040 : 700}px">
           <thead><tr><th>HỌC VIÊN</th><th>LỚP</th>${teacher ? '<th>LIÊN HỆ</th><th class="c">GÓI CÒN LẠI</th>' : ''}<th>MỤC TIÊU</th>${teacher ? '<th>TRẠNG THÁI</th>' : ''}<th>KẾT QUẢ GẦN NHẤT</th><th class="c">THAO TÁC</th></tr></thead>
           <tbody>${rows.map(s => {
-            const c = cmap[s.classId]; const p = pmap[s.id] || {}; const [st, tone] = pkgStatus(s, d.logs); const lt = lastTest(s.id, d.tests);
+            const c = cmap[s.classId]; const p = pmap[s.id] || {}; const [st, tone] = pkgStatus(s, d); const lt = lastTest(s.id, d.tests);
             return `<tr>
               <td><div class="hstack" style="flex-wrap:nowrap"><span class="ini">${esc(initials(s.name))}</span><div><b>${esc(s.name)}</b><div class="muted" style="font-size:12px">Vào học ${esc(s.since || '–')}</div></div></div></td>
               <td><span class="hstack" style="gap:6px;flex-wrap:nowrap"><span class="dot" style="background:${dotColor(c?.color)}"></span><b style="font-size:14px">${esc(c?.name || '–')}</b></span></td>
-              ${teacher ? `<td><b style="font-size:14px">${esc(p.contact || '–')}</b><div class="muted" style="font-size:12px">${esc(p.phone || '')}</div></td><td class="c" style="white-space:nowrap"><b>${pkgLeft(s, d.logs)}</b> / ${s.pkgTotal || 0} buổi</td>` : ''}
+              ${teacher ? `<td><b style="font-size:14px">${esc(p.contact || '–')}</b><div class="muted" style="font-size:12px">${esc(p.phone || '')}</div></td><td class="c" style="white-space:nowrap"><b>${pkgLeft(s, d)}</b> / ${s.pkgTotal || 0} buổi</td>` : ''}
               <td style="font-size:14px">${esc(s.goal || '–')}</td>
               ${teacher ? `<td><span class="pill ${tone}">${st}</span></td>` : ''}
               <td style="font-size:14px;font-weight:600;white-space:nowrap">${lt ? esc(testLabel(lt, c)) : '–'}</td>
@@ -85,7 +90,7 @@ export async function render(el, ctx) {
     el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => studentForm(d.students.find(s => s.id === b.dataset.edit), d.classes, pmap[b.dataset.edit], () => ctx.rerender()));
     const cb = el.querySelector('[data-csv]'); if (cb) cb.onclick = () => downloadText('hoc-vien.csv', csv([
       ['Học viên', 'Lớp', 'Liên hệ', 'Số điện thoại', 'Đã học', 'Tổng buổi gói', 'Còn lại', 'Trạng thái', 'Mục tiêu'],
-      ...rows.map(s => [s.name, cmap[s.classId]?.name, pmap[s.id]?.contact, pmap[s.id]?.phone, pkgUsed(s, d.logs), s.pkgTotal, pkgLeft(s, d.logs), pkgStatus(s, d.logs)[0], s.goal])
+      ...rows.map(s => [s.name, cmap[s.classId]?.name, pmap[s.id]?.contact, pmap[s.id]?.phone, pkgUsed(s, d), s.pkgTotal, pkgLeft(s, d), pkgStatus(s, d)[0], s.goal])
     ]));
   };
   draw();

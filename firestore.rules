@@ -70,6 +70,12 @@ service cloud.firestore {
       allow delete: if isTeacher();
     }
 
+    // Buổi dời / huỷ riêng lẻ (không đổi lịch cố định): trợ giảng xem, giáo viên sửa
+    match /overrides/{id} {
+      allow read: if canClass(resource.data.classId);
+      allow write: if isTeacher();
+    }
+
     // Khoản thu: chỉ giáo viên
     match /payments/{id} {
       allow read, write: if isTeacher();

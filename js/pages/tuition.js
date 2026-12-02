@@ -11,9 +11,9 @@ function loadDraft(id) { try { return JSON.parse(localStorage.getItem(DRAFT(id))
 function saveDraft(id, v) { try { localStorage.setItem(DRAFT(id), JSON.stringify(v)); } catch { } }
 
 export async function render(el, ctx) {
-  const d = await loadAll(['classes', 'students', 'logs', 'tests', 'payments']);
+  const d = await loadAll(['classes', 'students', 'overrides', 'logs', 'tests', 'payments']);
   const cmap = byId(d.classes); const set = app.settings; const priv = set.priv || {};
-  const expiring = d.students.filter(s => pkgLeft(s, d.logs) <= 4 || s.status === 'unpaid').sort((a, b) => pkgLeft(a, d.logs) - pkgLeft(b, d.logs));
+  const expiring = d.students.filter(s => pkgLeft(s, d) <= 4 || s.status === 'unpaid').sort((a, b) => pkgLeft(a, d) - pkgLeft(b, d));
   const ps = ctx.params.get('student');
   if (ps && d.students.some(s => s.id === ps)) state.selected = ps;
   if (!d.students.some(s => s.id === state.selected)) state.selected = (expiring[0] || d.students[0])?.id || null;
@@ -36,7 +36,7 @@ export async function render(el, ctx) {
     const c = cmap[s.classId]; const [rc, rcs] = TPL[state.tpl];
     const mk = monthKey(new Date());
     const dates = d.logs.filter(l => l.studentId === s.id && l.date.startsWith(mk)).map(l => l.date).sort();
-    const left = pkgLeft(s, d.logs);
+    const left = pkgLeft(s, d);
     const total = (Number(v.sessions) || 0) * (Number(v.fee) || 0);
     const block = (t, x) => x && x.trim() ? `<div><b>${t}:</b>${x.includes('\n') ? '<br>' : ' '}${esc(x).replace(/\n/g, '<br>')}</div>` : '';
     return `<article class="receipt m${state.tpl}" id="receipt" style="--rc:${rc};--rcs:${rcs}">
@@ -46,9 +46,9 @@ export async function render(el, ctx) {
         <div class="rbox"><b style="font-size:16px">Thông tin học viên</b>
           <div class="rrow"><span>Họ và tên</span><b>${esc(s.name)} – ${esc(c?.name || '')}</b></div>
           <div class="rrow"><span>Gói hiện tại</span><b>${s.pkgTotal || 0} buổi</b></div>
-          <div class="rrow"><span>Đã học / còn lại</span><b>${pkgUsed(s, d.logs)} / ${left} buổi</b></div>
+          <div class="rrow"><span>Đã học / còn lại</span><b>${pkgUsed(s, d)} / ${left} buổi</b></div>
           <div class="rrow"><span>Gói mới</span><b>${Number(v.sessions) || 0} buổi × ${money(v.fee)}</b></div>
-          ${left ? `<div class="rrow"><span>Dự kiến hết gói cũ</span><b>${dmy(pkgEndDate(s, c, d.logs))}</b></div>` : ''}
+          ${left ? `<div class="rrow"><span>Dự kiến hết gói cũ</span><b>${dmy(pkgEndDate(s, c, d))}</b></div>` : ''}
           ${dates.length ? `<div style="font-size:14px;color:#666;margin:10px 0 8px">Ngày học trong tháng</div><div class="hstack" style="gap:6px">${dates.map(x => `<span class="date">${dm(x)}</span>`).join('')}</div>` : ''}
         </div>
         <div class="rbox stack" style="align-items:center;text-align:center;gap:10px">
@@ -73,7 +73,7 @@ export async function render(el, ctx) {
       <header class="card head"><h1>HỌC PHÍ</h1><p>Học phí theo gói buổi: theo dõi gói sắp hết, tạo phiếu gia hạn và ghi nhận khoản đã thu.</p></header>
       <section class="card pad stack">
         <div class="between"><div><h2 style="font-size:20px">Gói học sắp hết</h2><div class="muted" style="font-size:14px">Học viên còn ≤ 4 buổi hoặc chưa đóng gói mới</div></div></div>
-        ${expiring.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${expiring.map(x => { const l = pkgLeft(x, d.logs); return `<button class="panel stack" data-sel="${esc(x.id)}" style="padding:14px 16px;gap:8px;text-align:left;font:inherit;color:inherit;cursor:pointer;${x.id === state.selected ? 'outline:2px solid var(--pri)' : ''}">
+        ${expiring.length ? `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px">${expiring.map(x => { const l = pkgLeft(x, d); return `<button class="panel stack" data-sel="${esc(x.id)}" style="padding:14px 16px;gap:8px;text-align:left;font:inherit;color:inherit;cursor:pointer;${x.id === state.selected ? 'outline:2px solid var(--pri)' : ''}">
           <span class="between"><b>${esc(x.name)}</b><span class="muted" style="font-size:13px">${esc(cmap[x.classId]?.name || '')}</span></span>
           <span style="font-size:14px">${x.status === 'unpaid' ? '<span class="pill bad">Chưa đóng gói mới</span>' : `Còn <b>${l}</b> / ${x.pkgTotal} buổi`}</span>
           <span class="bar"><i style="width:${x.pkgTotal ? Math.round(l / x.pkgTotal * 100) : 0}%;background:#C0822E"></i></span></button>`; }).join('')}</div>` : '<div class="empty">Không có gói nào sắp hết.</div>'}
@@ -126,14 +126,14 @@ export async function render(el, ctx) {
       const o = cur(); const sessions = Number(o.sessions) || 0; const fee = Number(o.fee) || 0;
       formModal({
         title: 'Ghi nhận đã thu · ' + s.name,
-        extra: `<p style="margin:0">Gói mới <b>${sessions} buổi</b>. Số buổi còn lại của gói cũ (${pkgLeft(s, d.logs)}) được cộng dồn vào gói mới.</p>`,
+        extra: `<p style="margin:0">Gói mới <b>${sessions} buổi</b>. Số buổi còn lại của gói cũ (${pkgLeft(s, d)}) được cộng dồn vào gói mới.</p>`,
         fields: [
           { name: 'amount', label: 'Số tiền đã thu (₫)', type: 'number', value: sessions * fee, min: 0, step: 1000, required: true },
           { name: 'date', label: 'Ngày thu', type: 'date', value: today(), required: true }
         ],
         submit: 'Ghi nhận',
         onSubmit: async x => {
-          const left = pkgLeft(s, d.logs);
+          const left = pkgLeft(s, d);
           await store.add('payments', { studentId: s.id, classId: s.classId, amount: x.amount, sessions, date: x.date });
           await store.update('students', s.id, { pkgTotal: left + sessions, pkgUsed: 0, pkgStart: today(), status: 'ok' });
           toast('Đã ghi nhận ' + money(x.amount)); ctx.rerender();

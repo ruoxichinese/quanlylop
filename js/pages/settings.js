@@ -2,6 +2,7 @@ import { store } from '../store.js';
 import { esc, THEMES, swatch, toast } from '../ui.js';
 import { app, setTheme, reloadSettings } from '../app.js';
 import { DEMO } from '../config.js';
+import { pangda } from '../pangda.js';
 
 async function shrinkImage(file, size = 360) {
   const url = URL.createObjectURL(file);
@@ -48,6 +49,7 @@ export async function render(el, ctx) {
             <label class="lbl">Chuẩn số từ HSK<select class="field" data-f="hskStandard"><option value="2.0" ${s.hskStandard !== '3.0' ? 'selected' : ''}>HSK 2.0 (6 cấp)</option><option value="3.0" ${s.hskStandard === '3.0' ? 'selected' : ''}>HSK 3.0 (9 cấp)</option></select></label>
             <label class="lbl">Học phí mặc định/buổi (₫)<input class="field" type="number" min="0" step="1000" data-f="defaultFee" value="${esc(s.defaultFee)}"></label>
           </div></section>
+        <section class="card pad stack" data-pdbox><h2 style="font-size:20px">Kết nối Pàngdá HSK</h2><p class="muted" style="margin:0">Đang kiểm tra…</p></section>
         ${DEMO ? `<section class="card pad stack"><h2 style="font-size:20px">Dữ liệu demo</h2><p class="muted" style="margin:0">Đang chạy chế độ demo: dữ liệu chỉ nằm trong trình duyệt này.</p><button class="btn btn-danger" data-reset style="align-self:flex-start">Tạo lại dữ liệu mẫu</button></section>` : ''}
       </div>
     </div>`;
@@ -69,5 +71,36 @@ export async function render(el, ctx) {
     await store.set('settings', 'private', priv);
     await reloadSettings(); toast('Đã lưu cài đặt'); ctx.rerender();
   };
+  // ---- Kết nối Pàngdá ----
+  const pdBox = el.querySelector('[data-pdbox]');
+  const pdDraw = async force => {
+    const r = await pangda.load(force);
+    const students = (await store.list('students')) || [];
+    const linked = students.filter(s => s.pangdaId).length;
+    pdBox.innerHTML = `<h2 style="font-size:20px">Kết nối Pàngdá HSK</h2>
+      <p class="muted" style="margin:0">Lấy điểm BTVN, đề thi thử, số từ đã thuộc và từ hay sai của học sinh từ website Pàngdá (chỉ đọc).</p>
+      ${r.ok ? `<div class="panel" style="padding:12px 16px">Đã kết nối bằng <b>${esc(r.email)}</b> · ${r.classes.length} lớp · ${r.students.length} học sinh trên Pàngdá · <b>${linked}/${students.length}</b> học viên đã liên kết.</div>`
+        : `<div class="panel" style="padding:12px 16px">${esc(pangda.reasonText(r))}</div>`}
+      <div class="hstack">
+        ${pangda.siteUrl() ? `<a class="btn btn-ghost" href="${esc(pangda.siteUrl())}" target="_blank" rel="noopener">Mở Pàngdá để đăng nhập</a>` : ''}
+        <button class="btn btn-ghost" data-pdre>Kiểm tra lại</button>
+        ${r.ok && r.students.length ? '<button class="btn btn-primary" data-pdauto>Tự liên kết theo tên</button>' : ''}
+      </div>`;
+    pdBox.querySelector('[data-pdre]').onclick = () => pdDraw(true);
+    const au = pdBox.querySelector('[data-pdauto]');
+    if (au) au.onclick = async () => {
+      const norm = x => String(x || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+      let n = 0; const amb = [];
+      for (const s of students.filter(x => !x.pangdaId)) {
+        const m = r.students.filter(p => norm(p.name) === norm(s.name));
+        if (m.length === 1) { await store.update('students', s.id, { pangdaId: m[0].id }); n++; }
+        else if (m.length > 1) amb.push(s.name);
+      }
+      toast(`Đã liên kết ${n} học viên${amb.length ? ` · trùng tên cần chọn tay: ${amb.join(', ')}` : ''}`);
+      pdDraw(false);
+    };
+  };
+  pdDraw(false);
+
   const r = el.querySelector('[data-reset]'); if (r) r.onclick = async () => { if (!confirm('Xoá mọi thay đổi và tạo lại dữ liệu mẫu?')) return; await store.reset(); await reloadSettings(); toast('Đã tạo lại dữ liệu mẫu'); ctx.rerender(); };
 }

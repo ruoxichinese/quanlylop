@@ -1,23 +1,50 @@
 // Phép tính dùng chung
 import { ymd, parseYmd, hours, hskLevel, hskScale } from './ui.js';
 
-// Sinh buổi dạy từ lịch cố định của lớp trong khoảng [from, to]
-export function sessionsBetween(classes, from, to) {
+// Mã của một buổi trong chuỗi lặp lại: lớp + ngày gốc + giờ gốc
+export const occKey = (classId, date, start) => `${classId}_${date}_${String(start).replace(':', '')}`;
+
+// Sinh buổi dạy từ lịch cố định của lớp trong khoảng [from, to].
+// overrides: các buổi được dời hoặc huỷ riêng lẻ ({id=occKey, classId, origDate, origStart, origEnd, date, start, end, cancelled}),
+// không làm thay đổi lịch cố định (chuỗi chung).
+export function sessionsBetween(classes, from, to, overrides = [], { withCancelled = false } = {}) {
+  const omap = Object.fromEntries(overrides.map(o => [o.id, o]));
+  const cmap = Object.fromEntries(classes.map(c => [c.id, c]));
   const out = []; const d = parseYmd(from); const end = parseYmd(to);
   while (d <= end) {
     const dow = d.getDay(); const date = ymd(d);
     classes.forEach(c => (c.schedule || []).forEach(s => {
-      if (Number(s.dow) === dow) out.push({ date, classId: c.id, cls: c, start: s.start, end: s.end, hours: hours(s.start, s.end) });
+      if (Number(s.dow) !== dow) return;
+      const key = occKey(c.id, date, s.start);
+      if (omap[key]) return; // buổi này đã được dời hoặc huỷ
+      out.push({ key, date, classId: c.id, cls: c, start: s.start, end: s.end, hours: hours(s.start, s.end), origDate: date, origStart: s.start, origEnd: s.end });
     }));
     d.setDate(d.getDate() + 1);
   }
+  overrides.forEach(o => {
+    const c = cmap[o.classId]; if (!c) return;
+    const base = { key: o.id, classId: o.classId, cls: c, origDate: o.origDate, origStart: o.origStart, origEnd: o.origEnd };
+    if (o.cancelled) {
+      if (withCancelled && o.origDate >= from && o.origDate <= to) out.push({ ...base, date: o.origDate, start: o.origStart, end: o.origEnd, hours: 0, cancelled: true });
+    } else if (o.date >= from && o.date <= to) {
+      out.push({ ...base, date: o.date, start: o.start, end: o.end, hours: hours(o.start, o.end), moved: true });
+    }
+  });
   return out.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
 }
 
-// Số buổi đã dùng = số đã có khi bắt đầu gói + các buổi nhật ký có "trừ buổi" từ ngày bắt đầu gói
-export const pkgUsed = (s, logs = []) => (Number(s.pkgUsed) || 0)
-  + logs.filter(l => l.studentId === s.id && l.counted && (!s.pkgStart || l.date >= s.pkgStart)).length;
-export const pkgLeft = (s, logs = []) => Math.max(0, (Number(s.pkgTotal) || 0) - pkgUsed(s, logs));
+// Số buổi lớp đã học từ ngày bắt đầu gói tới hiện tại (theo lịch cố định + buổi dời, bỏ buổi huỷ)
+export function classSessionsDone(s, d) {
+  const cls = (d.classes || []).find(c => c.id === s.classId);
+  if (!cls || !s.pkgStart) return 0;
+  const now = new Date(); const t = ymd(now); const nowHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  if (s.pkgStart > t) return 0;
+  return sessionsBetween([cls], s.pkgStart, t, d.overrides || [])
+    .filter(x => x.date < t || x.end <= nowHm).length;
+}
+// Số buổi đã dùng = số buổi đã học trước khi bắt đầu tính (nhập tay) + số buổi lớp đã học từ ngày bắt đầu gói
+export const pkgUsed = (s, d = {}) => (Number(s.pkgUsed) || 0) + classSessionsDone(s, d);
+export const pkgLeft = (s, d = {}) => Math.max(0, (Number(s.pkgTotal) || 0) - pkgUsed(s, d));
 
 export function testTotal(t) {
   return ['listening', 'reading', 'writing'].reduce((a, k) => a + (Number(t[k]) || 0), 0);

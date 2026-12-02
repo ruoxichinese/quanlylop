@@ -3,6 +3,7 @@ import { esc, num, formModal, toast, icon, VOCAB, hskLevel, csv, downloadText } 
 import { byId } from '../calc.js';
 import { pickInitial, pickerHtml, bindPicker } from '../picker.js';
 import { app } from '../app.js';
+import { fillPangda } from '../pangda-ui.js';
 
 const state = { selected: null, open: new Set(), q: '' };
 
@@ -49,6 +50,7 @@ export async function render(el, ctx) {
             </div>
             <div class="muted" style="font-size:13px">Chuẩn HSK ${std}. Đổi chuẩn trong Cài đặt.</div>
           </section>
+          <div data-pangda></div>
           <section class="card pad stack">
             <div class="between"><h2 style="font-size:20px">Từ hay sai</h2><span class="muted" style="font-size:14px">${words.length} từ</span></div>
             ${words.length ? `<div class="tbl-wrap"><table class="tbl" style="min-width:760px"><thead><tr><th>TỪ</th><th>PINYIN</th><th>NGHĨA</th><th class="c">SỐ LẦN SAI</th><th>LỖI THƯỜNG GẶP</th><th class="c">CẦN ÔN</th><th class="c">SỬA</th></tr></thead><tbody>
@@ -64,6 +66,12 @@ export async function render(el, ctx) {
     bindPicker(el, state, draw);
     if (!s) return;
     const reload = async () => { [d.words, d.vocab] = await Promise.all([store.list('words'), store.list('vocab')]); draw(); };
+    fillPangda(el, s, 'vocab', async (zh, n) => {
+      const ex = words.find(w => w.zh === zh);
+      if (ex) await store.update('words', ex.id, { ...ex, wrong: Math.max(ex.wrong || 0, n), review: true });
+      else await store.add('words', { studentId: s.id, classId: s.classId, zh, py: '', vi: '', wrong: n, err: 'Sai trong BTVN trên Pàngdá', review: true });
+      toast('Đã thêm ' + zh + ' vào từ hay sai'); reload();
+    });
     const wordForm = w => formModal({
       title: w ? 'Sửa từ ' + w.zh : 'Thêm từ hay sai',
       fields: [
