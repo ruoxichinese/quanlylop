@@ -32,6 +32,72 @@ function logForm(log, student, cls, onDone) {
   });
 }
 
+// Ghi một buổi học cho CẢ LỚP trong một lượt: phần chung (ngày, giờ, bài học) + từng học viên
+function classLogForm({ cls, students, logs, date, start, end }, onDone) {
+  const dlg = document.getElementById('modal');
+  const ATT = ['Tốt', 'Khá', 'Trung bình', 'Cần cố gắng'];
+  const existing = dt => Object.fromEntries(students.map(s => [s.id, logs.find(l => l.studentId === s.id && l.classId === cls.id && l.date === dt)]));
+  const ex = existing(date);
+  const first = Object.values(ex).find(Boolean) || {};
+  const row = s => {
+    const l = ex[s.id] || {};
+    // Buổi đã ghi trước đó mà học viên này không có nhật ký → coi là đã vắng
+    const present = l.id ? l.present !== false : !Object.values(ex).some(Boolean);
+    return `<div class="panel stack" data-row="${esc(s.id)}" style="padding:12px 14px;gap:10px">
+      <div class="between"><b>${esc(s.name)}</b>
+        <label class="hstack" style="gap:6px;font-weight:600;cursor:pointer"><input type="checkbox" data-f="present" ${present ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--pri)"> Có mặt</label></div>
+      <div class="hstack" style="gap:10px;align-items:flex-end" data-detail>
+        <label class="lbl" style="flex:0 1 110px">BTVN (%)<input class="field" type="number" min="0" max="100" step="5" data-f="hw" value="${esc(l.hw ?? 100)}"></label>
+        <label class="lbl" style="flex:1 1 150px">Phát âm<input class="field" data-f="pron" value="${esc(l.pron ?? 'Tốt')}" placeholder="Tốt / Sửa thanh 3"></label>
+        <label class="lbl" style="flex:0 1 150px">Ý thức<select class="field" data-f="attitude">${ATT.map(a => `<option ${a === (l.attitude || 'Tốt') ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
+        <label class="hstack" style="gap:6px;min-height:44px;font-size:14px;font-weight:600;cursor:pointer"><input type="checkbox" data-f="pronOk" ${(l.pronOk ?? true) ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--pri)"> Phát âm đạt</label>
+        <label class="lbl" style="flex-basis:100%">Nhận xét<textarea class="field" data-f="comment" style="min-height:64px" placeholder="+ …">${esc(l.comment || '')}</textarea></label>
+      </div></div>`;
+  };
+  dlg.innerHTML = `<form method="dialog" novalidate class="stack" style="gap:14px">
+    <div class="between"><h2 style="font-size:22px">Ghi buổi học · ${esc(cls.name)}</h2><button type="button" class="btn btn-ghost btn-icon" data-x aria-label="Đóng">✕</button></div>
+    ${Object.values(ex).some(Boolean) ? '<p class="muted" style="margin:0">Buổi này đã có nhật ký; lưu sẽ cập nhật nội dung cũ.</p>' : ''}
+    <div class="fields">
+      <label class="lbl">Ngày<input class="field" type="date" name="date" value="${esc(date)}" required></label>
+      <label class="lbl">Bắt đầu<input class="field" type="time" name="start" value="${esc(first.start || start)}" required></label>
+      <label class="lbl">Kết thúc<input class="field" type="time" name="end" value="${esc(first.end || end)}" required></label>
+      <label class="lbl" style="flex-basis:100%">Bài học / chủ đề<input class="field" name="lesson" value="${esc(first.lesson || '')}" required placeholder="BÀI 14 · 她买了不少衣服"></label>
+      <label class="lbl" style="flex-basis:100%">Nội dung chung (từ mới, ngữ pháp, BTVN)<textarea class="field" name="content" placeholder="Từ mới: …&#10;Ngữ pháp: …&#10;BTVN: …">${esc(first.content || '')}</textarea></label>
+    </div>
+    <div class="between"><b>Học viên (${students.length})</b><button type="button" class="btn btn-ghost" data-allok>Tất cả có mặt, BTVN 100%</button></div>
+    <div class="stack" style="gap:10px">${students.map(row).join('') || '<div class="empty">Lớp chưa có học viên</div>'}</div>
+    <p class="err" style="margin:0;color:#B3261E;font-weight:600" hidden></p>
+    <div class="hstack" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-x>Huỷ</button><button type="submit" class="btn btn-primary">Lưu cho cả lớp</button></div>
+  </form>`;
+  const form = dlg.querySelector('form');
+  dlg.querySelectorAll('[data-x]').forEach(b => b.onclick = () => dlg.close());
+  const sync = r => { const on = r.querySelector('[data-f=present]').checked; r.querySelector('[data-detail]').style.opacity = on ? '1' : '.4'; };
+  dlg.querySelectorAll('[data-row]').forEach(r => { sync(r); r.querySelector('[data-f=present]').onchange = () => sync(r); });
+  dlg.querySelector('[data-allok]').onclick = () => dlg.querySelectorAll('[data-row]').forEach(r => { r.querySelector('[data-f=present]').checked = true; r.querySelector('[data-f=hw]').value = 100; sync(r); });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const err = form.querySelector('.err');
+    if (!form.checkValidity()) { form.reportValidity(); return; }
+    const sh = { date: form.date.value, start: form.start.value, end: form.end.value, lesson: form.lesson.value.trim(), content: form.content.value.trim() };
+    if (sh.end <= sh.start) { err.hidden = false; err.textContent = 'Giờ kết thúc phải sau giờ bắt đầu.'; return; }
+    const cur = existing(sh.date);
+    try {
+      let n = 0;
+      for (const r of dlg.querySelectorAll('[data-row]')) {
+        const sid = r.dataset.row; const g = f => r.querySelector(`[data-f=${f}]`);
+        const present = g('present').checked;
+        const data = { ...sh, studentId: sid, classId: cls.id, present, hw: present ? Number(g('hw').value) || 0 : null, pron: g('pron').value.trim(), pronOk: g('pronOk').checked, attitude: g('attitude').value, comment: g('comment').value.trim() };
+        if (!present && !cur[sid]) continue; // vắng và chưa có nhật ký: bỏ qua
+        if (cur[sid]) await store.update('logs', cur[sid].id, data); else await store.add('logs', data);
+        n++;
+      }
+      dlg.close(); toast(`Đã lưu nhật ký cho ${n} học viên`); onDone();
+    } catch (ex2) { err.hidden = false; err.textContent = ex2.message || 'Có lỗi, vui lòng thử lại.'; }
+  };
+  dlg.showModal();
+  form.lesson.focus();
+}
+
 export async function render(el, ctx) {
   const d = await loadAll(['classes', 'students', 'overrides', 'logs']);
   const cmap = byId(d.classes);
@@ -57,7 +123,7 @@ export async function render(el, ctx) {
         <section class="stack" style="flex:4 1 620px;min-width:0;gap:12px">
           ${s ? `<div class="card between" style="padding:10px">
             <div class="hstack" style="overflow-x:auto;flex:1;min-width:200px;flex-wrap:nowrap">${siblings.map(x => `<button class="btn ${x.id === s.id ? 'btn-ghost' : ''}" style="${x.id === s.id ? '' : 'background:none'}" data-pick="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
-            <div class="hstack"><button class="btn btn-ghost" data-xls>Xuất Excel</button><button class="btn btn-ghost" data-img>Xuất ảnh</button><button class="btn btn-primary" data-add>+ Ghi buổi học</button></div></div>
+            <div class="hstack"><button class="btn btn-ghost" data-xls>Xuất Excel</button><button class="btn btn-ghost" data-img>Xuất ảnh</button><button class="btn btn-primary" data-add>+ Ghi buổi học cả lớp</button></div></div>
           <div id="journal-sheet" class="stack" style="gap:0">
             <div style="background:var(--pri);color:#fff;padding:18px 24px;border-radius:20px 20px 0 0;display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:center">
               <span style="font-size:24px;font-weight:700;letter-spacing:.04em">${esc(s.name.toUpperCase())} · ${esc((c?.name || '').toUpperCase())}</span><span style="opacity:.6">|</span><span style="font-weight:600;letter-spacing:.06em">${monthLabel(state.month).toUpperCase()}</span></div>
@@ -67,7 +133,7 @@ export async function render(el, ctx) {
                   <td class="c" style="white-space:nowrap"><b>Buổi ${idx}</b><div class="muted" style="font-size:13px;margin-top:4px">${esc(l.start)} – ${esc(l.end)}</div></td>
                   <td class="c" style="white-space:nowrap"><b>${DOW_LONG[parseYmd(l.date).getDay()]}</b><div class="muted" style="font-size:13px;margin-top:4px">${dm(l.date)}</div></td>
                   <td class="pre zh" style="min-width:240px;font-family:'Quicksand','Noto Sans SC',sans-serif"><b>${esc(l.lesson)}</b>${l.content ? '\n' + esc(l.content) : ''}</td>
-                  <td class="c"><span class="pill ${Number(l.hw) >= 100 ? 'ok' : 'soft'}" style="font-size:14px;padding:6px 12px">${l.hw ?? '–'}%</span></td>
+                  <td class="c">${l.present === false ? '<span class="pill bad">Vắng</span>' : `<span class="pill ${Number(l.hw) >= 100 ? 'ok' : 'soft'}" style="font-size:14px;padding:6px 12px">${l.hw ?? '–'}%</span>`}</td>
                   <td class="c"><span class="pill ${l.pronOk ? 'ok' : 'warn'}">${esc(l.pron || '–')}</span></td>
                   <td class="c">${esc(l.attitude || '–')}</td>
                   <td class="pre" style="min-width:240px">${esc(l.comment || '')}</td>
@@ -86,7 +152,7 @@ export async function render(el, ctx) {
       const pf = state.prefill || {}; state.prefill = null;
       const t = pf.date || today(); const dow = parseYmd(t).getDay();
       const sch = (c?.schedule || []).find(x => Number(x.dow) === dow) || c?.schedule?.[0] || { start: '17:00', end: '19:00' };
-      logForm({ date: t, start: pf.start || sch.start, end: pf.end || sch.end, counted: true, pronOk: true, hw: 100 }, s, c, refresh);
+      classLogForm({ cls: c, students: siblings, logs: d.logs, date: t, start: pf.start || sch.start, end: pf.end || sch.end }, refresh);
     };
     el.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => logForm(d.logs.find(l => l.id === b.dataset.edit), s, c, refresh));
     el.querySelector('[data-xls]').onclick = () => downloadText(`nhat-ky-${s.name}-${state.month}.csv`, csv([
