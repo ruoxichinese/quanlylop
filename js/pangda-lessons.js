@@ -33,6 +33,36 @@ export async function pdLessonTitles(level, count) {
   return out;
 }
 
+// Số từ mới + điểm ngữ pháp của từng bài (lưu tạm trên trình duyệt để lần sau không phải tải lại)
+const CKEY = 'lh-pd-counts-v1';
+let counts = null;
+function readCounts() { if (counts) return counts; try { counts = JSON.parse(localStorage.getItem(CKEY) || '{}'); } catch { counts = {}; } return counts; }
+async function lessonCount(level, n) {
+  const c = readCounts(); const k = `${level}/${n}`;
+  if (c[k]) return c[k];
+  const L = await pdLesson(level, n);
+  c[k] = { v: L.vocab.length, g: L.grammar.length };
+  try { localStorage.setItem(CKEY, JSON.stringify(c)); } catch { }
+  return c[k];
+}
+
+// Cộng dồn từ và ngữ pháp đã học: toàn bộ các khoá thấp hơn + khoá hiện tại từ bài 1 tới bài `done`
+// VD lớp HSK 3 đã học xong bài 5 → HSK 1 (cả khoá) + HSK 2 (cả khoá) + HSK 3 bài 1–5.
+export async function learnedTotals(levelId, done) {
+  const levels = await pdLevels();
+  const idx = levels.findIndex(l => l.id === levelId);
+  if (idx < 0) return null;
+  const jobs = [];
+  levels.forEach((l, i) => {
+    if (!/^hsk\d$/.test(l.id) || i > idx) return;
+    const upto = i < idx ? l.lessonCount : Math.min(Number(done) || 0, l.lessonCount);
+    for (let n = 1; n <= upto; n++) jobs.push(lessonCount(l.id, n).catch(() => ({ v: 0, g: 0 })));
+  });
+  const res = await Promise.all(jobs);
+  const prev = levels.slice(0, idx).filter(l => /^hsk\d$/.test(l.id)).map(l => l.name.split('–')[0].trim());
+  return { words: res.reduce((a, r) => a + r.v, 0), grammar: res.reduce((a, r) => a + r.g, 0), lessons: res.length, prev, cur: levels[idx].name.split('–')[0].trim(), done: Math.min(Number(done) || 0, levels[idx].lessonCount) };
+}
+
 // "HSK 2" → "hsk2"
 export const levelIdOf = cls => { const m = /HSK\s*(\d)/i.exec(cls?.level || cls?.name || ''); return m ? 'hsk' + m[1] : ''; };
 
