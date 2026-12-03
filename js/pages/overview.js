@@ -1,6 +1,6 @@
 import { loadAll, isTeacher } from '../store.js';
 import { esc, money, num, today, ymd, monthKey, addMonths, monthLabel, DOW_LONG, dm, dotColor, parseYmd } from '../ui.js';
-import { sessionsBetween, pkgLeft, byId, daysUntil } from '../calc.js';
+import { sessionsBetween, pkgLeft, byId, daysUntil, pkgStatus, isPostpaid, owedSessions, owedAmount, cycleOf } from '../calc.js';
 
 export async function render(el) {
   const teacher = isTeacher();
@@ -21,7 +21,7 @@ export async function render(el) {
     [d.students.length, 'Học viên đang theo học'],
     [monthSessions.length, 'Buổi dạy trong tháng'],
     [num(totalHours.toFixed(1)) + 'h', 'Giờ dạy trong tháng'],
-    ...(teacher ? [[money(monthRev), 'Học phí thu trong tháng']] : [])
+    ...(teacher ? [[money(monthRev), 'Đã thu trong tháng'], [money(d.students.filter(isPostpaid).reduce((a, s) => a + owedAmount(s, d), 0)), 'Đã học, chưa thu (trả sau)']] : [])
   ];
 
   const dayBlock = (date, label) => {
@@ -35,11 +35,19 @@ export async function render(el) {
   };
 
   // Cần chú ý
-  const low = d.students.filter(s => pkgLeft(s, d) <= 4 || s.status === 'unpaid');
+  // 1) Học phí: đến hạn thu / sắp hết gói
+  const fee = teacher ? d.students.map(s => ({ s, st: pkgStatus(s, d) })).filter(x => x.st[1] !== 'ok').sort((a, b) => (a.st[1] === 'bad' ? 0 : 1) - (b.st[1] === 'bad' ? 0 : 1)) : [];
+  // 2) Kỳ thi trong 60 ngày tới
   const exams = classes.filter(c => c.examDate && daysUntil(c.examDate) >= 0 && daysUntil(c.examDate) <= 60);
+  // 3) Buổi đã dạy trong 7 ngày qua nhưng chưa ghi nhật ký
+  const wk = new Date(); wk.setDate(wk.getDate() - 7);
+  const hmNow = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const missing = sessionsBetween(classes, ymd(wk), t, d.overrides)
+    .filter(x => (x.date < t || x.end <= hmNow) && d.students.some(s => s.classId === x.classId) && !d.logs.some(l => l.classId === x.classId && l.date === x.date));
   const alerts = [
+    ...fee.map(({ s, st }) => `<a class="hstack" href="#/tuition?student=${encodeURIComponent(s.id)}" style="color:inherit;text-decoration:none"><span class="pill ${st[1]}">${st[0]}</span> <b>${esc(s.name)}</b> <span class="muted">(${esc(cmap[s.classId]?.name || '')})</span> ${isPostpaid(s) ? `đã học ${owedSessions(s, d)}/${cycleOf(s, cmap[s.classId])} buổi · chưa thu ${money(owedAmount(s, d))}` : s.status === 'unpaid' ? 'chưa đóng gói mới' : `còn ${pkgLeft(s, d)} buổi`}</a>`),
     ...exams.map(c => `<div class="hstack"><span class="pill warn">Thi</span> <b>${esc(c.name)}</b> thi ngày ${dm(c.examDate)} · còn ${daysUntil(c.examDate)} ngày</div>`),
-    ...(teacher ? low.map(s => `<div class="hstack"><span class="pill ${s.status === 'unpaid' ? 'bad' : 'warn'}">${s.status === 'unpaid' ? 'Chưa đóng' : 'Gói'}</span> <b>${esc(s.name)}</b> (${esc(cmap[s.classId]?.name || '')}) còn ${pkgLeft(s, d)} buổi</div>`) : [])
+    ...missing.map(x => `<a class="hstack" href="#/journal?class=${encodeURIComponent(x.classId)}&date=${x.date}&start=${x.start}&end=${x.end}" style="color:inherit;text-decoration:none"><span class="pill soft">Nhật ký</span> <b>${esc(x.cls.name)}</b> buổi ${DOW_LONG[parseYmd(x.date).getDay()]} ${dm(x.date)} chưa ghi nhật ký</a>`)
   ];
 
   let revenue = '';
@@ -75,7 +83,7 @@ export async function render(el) {
           <div class="between"><h2 style="font-size:22px">Lịch dạy sắp tới</h2><a class="btn btn-primary" href="#/schedule">Xem toàn bộ lịch dạy</a></div>
           ${dayBlock(t, 'Hôm nay')}${dayBlock(tmr, 'Ngày mai')}
         </section>
-        <section class="card pad stack" style="gap:10px"><h2 style="font-size:20px">Cần chú ý</h2>
+        <section class="card pad stack" style="gap:10px"><h2 style="font-size:20px">Cần chú ý</h2><p class="muted" style="margin:0;font-size:13px">Học viên đến hạn thu / sắp hết gói, kỳ thi trong 60 ngày tới, buổi đã dạy 7 ngày qua chưa ghi nhật ký. Bấm vào dòng để xử lý.</p>
           ${alerts.length ? alerts.join('') : '<div class="empty">Không có việc cần chú ý</div>'}</section>
       </div>
       ${teacher ? `<div class="stack" style="flex:2 1 380px;min-width:0;gap:20px">${revenue}</div>` : ''}

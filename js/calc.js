@@ -64,10 +64,42 @@ export function lastTest(studentId, tests) {
 }
 
 // Trạng thái gói của học viên
-export function pkgStatus(s, logs) {
+// ---- Hình thức thu học phí ----
+// prepaid  (mặc định): đóng trước theo gói / theo đợt N buổi → theo dõi "còn lại"
+// postpaid: học trước, đủ N buổi mới thu → theo dõi "đã học chưa thu" và số tiền đang nợ
+export const isPostpaid = s => s.billing === 'postpaid';
+const clsOf = (s, d) => (d?.classes || []).find(c => c.id === s.classId);
+export const feeOf = (s, cls) => Number(s.fee) || Number(cls?.fee) || 0;
+export const cycleOf = (s, cls) => Number(s.cycle) || Number(cls?.pkgSessions) || 8;
+export const owedSessions = (s, d) => Math.max(0, pkgUsed(s, d));            // học trước trả sau
+export const owedAmount = (s, d) => owedSessions(s, d) * feeOf(s, clsOf(s, d));
+const lowLimit = (s, cls) => Math.min(4, Math.max(2, Math.ceil(cycleOf(s, cls) / 4)));
+
+export function pkgStatus(s, d) {
+  const cls = clsOf(s, d);
+  if (isPostpaid(s)) {
+    const n = owedSessions(s, d), c = cycleOf(s, cls);
+    if (n >= c) return ['Đến hạn thu', 'bad'];
+    if (n >= c - 2) return ['Sắp đến hạn thu', 'warn'];
+    return ['Đang học', 'ok'];
+  }
   if (s.status === 'unpaid') return ['Chưa đóng gói mới', 'bad'];
-  if (pkgLeft(s, logs) <= 4) return ['Sắp hết gói', 'warn'];
+  if (pkgLeft(s, d) <= lowLimit(s, cls)) return ['Sắp hết gói', 'warn'];
   return ['Đang học', 'ok'];
+}
+
+// Số buổi hôm nay đã học xong (dùng khi bắt đầu tính lại từ hôm nay, để không đếm trùng)
+export function doneToday(s, d) {
+  const cls = clsOf(s, d); if (!cls) return 0;
+  const now = new Date(); const t = ymd(now); const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return sessionsBetween([cls], t, t, d.overrides || []).filter(x => x.end <= hm).length;
+}
+// Các buổi đã học kể từ ngày bắt đầu tính (để in ngày học lên phiếu)
+export function sessionDatesSince(s, d) {
+  const cls = clsOf(s, d); if (!cls || !s.pkgStart) return [];
+  const now = new Date(); const t = ymd(now); const hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  if (s.pkgStart > t) return [];
+  return sessionsBetween([cls], s.pkgStart, t, d.overrides || []).filter(x => x.date < t || x.end <= hm).map(x => x.date);
 }
 
 // Ngày dự kiến hết gói: đếm các buổi tới theo lịch lớp
