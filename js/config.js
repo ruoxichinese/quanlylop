@@ -25,5 +25,7 @@ export const DEMO = !firebaseConfig.apiKey;
 export const PANGDA = {
   url: 'https://uvevytfgakbeiswlecfb.supabase.co',
   anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV2ZXZ5dGZnYWtiZWlzd2xlY2ZiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzOTQ4OTAsImV4cCI6MjEwNzk3MDg5MH0.AuCvuOcxvVviRVauH2vDSEcfhMwtKfPHPVnKE_m01GA',
-  siteUrl: 'https://ruoxichinese.github.io/hskpangda/'
+  siteUrl: 'https://ruoxichinese.github.io/hskpangda/',
+  // Nơi đọc nội dung bài học (repo GitHub công khai của Pàngdá)
+  dataUrl: 'https://raw.githubusercontent.com/ruoxichinese/hskpangda/main/src/data'
 };

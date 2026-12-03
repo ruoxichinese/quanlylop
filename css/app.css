@@ -79,6 +79,8 @@ textarea.field{padding:10px 14px;min-height:88px;line-height:1.55;resize:vertica
 .pill.warn{background:#FCEBCB;color:#7A4B00}
 .pill.bad{background:#FBE7E7;color:#9B2C24}
 .pill.line{border:1px solid rgba(var(--rgb),.3);color:var(--ink2)}
+[data-wk]{display:inline-block;white-space:normal;text-align:left;max-width:100%;font-family:inherit;line-height:1.4}
+.modal .hstack>*,.modal .fields>*{min-width:0}
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:0 0 10px}
 .ini{width:36px;height:36px;border-radius:50%;background:var(--soft);color:var(--ink2);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:0 0 36px}
 .bar{height:8px;border-radius:8px;background:rgba(var(--rgb),.12);overflow:hidden}
